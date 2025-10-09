@@ -548,12 +548,14 @@ final class SomeTest: XCTestCase {
     }
     
     @MainActor func test_stroke_sanification() throws {
-        let sanitised = S3.sanitize()
+        let sanitised = S1.sanitize()
+        
+        for stroke in S1 {
+            print(stroke.toString())
+        }
         
         for stroke in sanitised {
             XCTAssertLessThanOrEqual(stroke.count, 10)
-            
-            print(stroke.toCGString())
             
             for point in stroke {
                 assert(point.x >= 0 && point.x <= 1)
@@ -565,23 +567,26 @@ final class SomeTest: XCTestCase {
     @MainActor func test_classifier_training() throws {
         let alphabetClassifier = Classifier<Alphabet>(samplelimit: Int.max - 1)
         
-        let test = StrokeSample(strokes: S1)
+        let test = StrokeSample(strokes: A4.sanitize())
         
         alphabetClassifier.train(identifier: .A, sample: StrokeSample(strokes: A1))
         alphabetClassifier.train(identifier: .A, sample: StrokeSample(strokes: A2))
         alphabetClassifier.train(identifier: .A, sample: StrokeSample(strokes: A3))
+        
         alphabetClassifier.train(identifier: .N, sample: StrokeSample(strokes: N1))
         alphabetClassifier.train(identifier: .N, sample: StrokeSample(strokes: N2))
         alphabetClassifier.train(identifier: .N, sample: StrokeSample(strokes: N3))
+        
+        
         alphabetClassifier.train(identifier: .S, sample: StrokeSample(strokes: S1))
         alphabetClassifier.train(identifier: .S, sample: StrokeSample(strokes: S2))
         alphabetClassifier.train(identifier: .S, sample: StrokeSample(strokes: S3))
         
         let result = alphabetClassifier.classify(sampleType: StrokeSample.self, unknown: test)
         
-        for hit in result {
-            print(hit.score, hit.identifier)
-        }
+        assert(Array(result).sorted(by: { lhs, rhs in
+            return lhs.score < rhs.score
+        }).first!.identifier == .A)
     }
     
     
