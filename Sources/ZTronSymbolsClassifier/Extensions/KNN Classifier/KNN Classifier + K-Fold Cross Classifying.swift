@@ -44,7 +44,7 @@ public extension Classifier {
         }
         
         assert(planarListOfIndicesForExamples.count % numberOfFolds == 0)
-        assert(planarListOfIndicesForExamples.count == samples.count - numberOfLeftOutSamples)
+        assert(planarListOfIndicesForExamples.count == self.countSamplesInDictionary(samples) - numberOfLeftOutSamples)
         
         // MARK: DISTRIBUTING EXAMPLES EVENLY IN THE K FOLDS
         planarListOfIndicesForExamples.shuffle()
@@ -77,15 +77,17 @@ public extension Classifier {
     }
 
     
-    /// If (trainingSet.values.count mod k) != 0, the remaining floor(trainingSet.values.count mod k) values will be distributed in the other folds,
-    /// therefore the number of folds is always floor(trainingSet.values.count/k)
+    /// If (numberOfSamples mod k) != 0, the remaining floor(numberOfSamples mod k) values will be distributed in the other folds,
+    /// therefore the number of folds is always floor(numberOfSamples/k)
     final func kFoldCrossClassify<T: Sample>(
         k foldsCount: Int,
         from trainingSet: [ID: [T]]
     ) -> [ID: KNNClassifierMetrics] {
         assert(foldsCount > 0)
+        let numberOfSamples = self.countSamplesInDictionary(trainingSet)
+        
         // MARK: - DISTRIBUTING EXTRA SAMPLES
-        guard trainingSet.values.count > 0 else {
+        guard numberOfSamples > 0 else {
             var metrics: [ID: KNNClassifierMetrics] = [:]
             for `class` in trainingSet.keys {
                 metrics[`class`] = .init(meanPrecision: .nan, meanRecall: .nan)
@@ -334,4 +336,11 @@ public extension Classifier {
         }
     }
     
+    private func countSamplesInDictionary<T: Sample>(
+        _ samples: [ID : [T]]
+    ) -> Int {
+        return samples.values.reduce(0) { partialSamplesCount, listOfSamples in
+            return partialSamplesCount + listOfSamples.count
+        }
+    }
 }
