@@ -548,10 +548,12 @@ final class SomeTest: XCTestCase {
     }
     
     @MainActor func test_stroke_sanification() throws {
-        let sanitised = S1.sanitize()
+        let stroke: [[(x: Double, y: Double)]] = [[]]
         
-        for stroke in S1 {
-            print(stroke.toString())
+        let sanitised = stroke.toPointsArray().sanitize()
+        
+        for stroke in sanitised {
+            print("\(stroke.toCGString()),")
         }
         
         for stroke in sanitised {
@@ -620,4 +622,15 @@ fileprivate enum Alphabet: Hashable {
     case X
     case Y
     case Z
+}
+
+
+fileprivate extension Array where Element == [(x: Double, y: Double)] {
+    func toPointsArray() -> [[CGPoint]] {
+        return self.map { arrayOfPoints in
+            return arrayOfPoints.map { point in
+                return CGPoint(x: point.x, y: point.y)
+            }
+        }
+    }
 }
