@@ -79,7 +79,7 @@ public extension Classifier {
     
     /// If (numberOfSamples mod k) != 0, the remaining floor(numberOfSamples mod k) values will be distributed in the other folds,
     /// therefore the number of folds is always floor(numberOfSamples/k)
-    final func kFoldCrossClassify<T: Sample>(
+    final func kFoldCrossValidate<T: Sample>(
         k foldsCount: Int,
         from trainingSet: [ID: [T]]
     ) -> [ID: KNNClassifierMetrics] {
@@ -132,10 +132,14 @@ public extension Classifier {
                 let result = self.classify(sampleType: T.self, unknown: matchingExampleMetadata.getSample())
                 
                 if let bestPrediction = result.first {
-                    if bestPrediction.identifier == matchingExampleMetadata.getLabel() {
-                        contingencyForI.incrementCorrectlyClassified(for: bestPrediction.identifier)
+                    let predictedLabel = bestPrediction.identifier
+                    let realLabel = matchingExampleMetadata.getLabel()
+
+                    if predictedLabel == realLabel {
+                        contingencyForI.incrementCorrectlyClassified(for: realLabel)
                     } else {
-                        contingencyForI.incrementIncorrectlyClassified(for: matchingExampleMetadata.getLabel())
+                        contingencyForI.incrementIncorrectlyClassifiedAsId(for: predictedLabel)
+                        contingencyForI.incrementIncorrectlyClassifiedAsNonId(for: realLabel)
                     }
                 }
             }
@@ -202,26 +206,38 @@ public extension Classifier {
     
     
     final class ContingencyMatrix {
-        private var realID: [ID: Int] = [:]
-        private var falseID: [ID: Int] = [:]
+        private var correctlyClassifiedAsId: [ID: Int] = [:]
+        private var misclassifiedAsId: [ID: Int] = [:]
+        private var misclassifiedAsNonId: [ID: Int] = [:]
         
         public init() {  }
         
         public final func incrementCorrectlyClassified(`for` id: ID) {
-            if self.realID[id] == nil {
-                self.realID[id] = 1
+            if self.correctlyClassifiedAsId[id] == nil {
+                self.correctlyClassifiedAsId[id] = 1
             } else {
-                self.realID[id]?+=1
+                self.correctlyClassifiedAsId[id]?+=1
             }
         }
         
-        public final func incrementIncorrectlyClassified(`for` id: ID) {
-            if self.falseID[id] == nil {
-                self.falseID[id] = 1
+        public final func incrementIncorrectlyClassifiedAsId(`for` id: ID) {
+            if self.misclassifiedAsId[id] == nil {
+                self.misclassifiedAsId[id] = 1
             } else {
-                self.falseID[id]?+=1
+                self.misclassifiedAsId[id]?+=1
             }
         }
+        
+        
+        /// It was id and was predicted to be non id
+        public final func incrementIncorrectlyClassifiedAsNonId(`for` id: ID) {
+            if self.misclassifiedAsNonId[id] == nil {
+                self.misclassifiedAsNonId[id] = 1
+            } else {
+                self.misclassifiedAsNonId[id]?+=1
+            }
+        }
+        
         
         /// Returns the number of tests correctly classified as `ID`, divided by the total tests classified by `ID`.
         ///
@@ -230,16 +246,16 @@ public extension Classifier {
         public final func getPrecision(`for` id: ID) -> Double {
             var classifiedAsIDCount: Int = 0
             
-            if let falseId = self.falseID[id] {
+            if let falseId = self.misclassifiedAsId[id] {
                 classifiedAsIDCount += falseId
             }
             
-            if let correctId = self.realID[id] {
+            if let correctId = self.correctlyClassifiedAsId[id] {
                 classifiedAsIDCount += correctId
             }
             
             if classifiedAsIDCount > 0 {
-                if let correctId = self.realID[id] {
+                if let correctId = self.correctlyClassifiedAsId[id] {
                     return Double(correctId) / Double(classifiedAsIDCount)
                 } else {
                     // At least one misclassified as `id` but none classified as `id`
@@ -260,21 +276,21 @@ public extension Classifier {
             var correctlyClassifiedAsIDCount: Int = 0
             
             
-            if let correctId = self.realID[id] {
+            if let correctId = self.correctlyClassifiedAsId[id] {
                 correctlyClassifiedAsIDCount += correctId
             }
             
             var misclassifiedAsNonidCount: Int = 0
-            self.falseID.keys.forEach { misclassifiedID in
+            self.misclassifiedAsNonId.keys.forEach { misclassifiedID in
                 if misclassifiedID != id {
-                    if let misclassifiedAsIdCount = self.falseID[misclassifiedID] {
+                    if let misclassifiedAsIdCount = self.misclassifiedAsNonId[misclassifiedID] {
                         misclassifiedAsNonidCount += misclassifiedAsIdCount
                     }
                 }
             }
             
             if correctlyClassifiedAsIDCount > 0 {
-                if let correctId = self.realID[id] {
+                if let correctId = self.correctlyClassifiedAsId[id] {
                     if misclassifiedAsNonidCount >= 0 {
                         return Double(correctId) / Double(correctId + misclassifiedAsNonidCount)
                     } else {
