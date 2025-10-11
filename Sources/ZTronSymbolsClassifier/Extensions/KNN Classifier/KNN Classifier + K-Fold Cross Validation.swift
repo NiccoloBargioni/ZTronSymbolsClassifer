@@ -3,8 +3,8 @@ import SwiftUI
 public extension Classifier {
     private final func flattenSamples<T: Sample>(
         _ samples: [ID: [T]]
-    ) -> [SampleWithLabel<ID>] {
-        var planarListOfSamples = [SampleWithLabel<ID>].init()
+    ) -> [SampleWithLabel<T, ID>] {
+        var planarListOfSamples = [SampleWithLabel<T, ID>].init()
         for identifier in samples.keys {
             if let listOfExamplesForIdentifier = samples[identifier] {
                 planarListOfSamples.append(contentsOf: listOfExamplesForIdentifier.map({ example in
@@ -79,9 +79,12 @@ public extension Classifier {
     
     /// If (numberOfSamples mod k) != 0, the remaining floor(numberOfSamples mod k) values will be distributed in the other folds,
     /// therefore the number of folds is always floor(numberOfSamples/k)
+    ///
+    /// - Parameter action: (theSample, realClass, predictedClass, iteration) -> Void
     final func kFoldCrossValidate<T: Sample>(
         k foldsCount: Int,
-        from trainingSet: [ID: [T]]
+        from trainingSet: [ID: [T]],
+        _ action: ((T, ID, ID, Int) -> Void)? = nil
     ) -> [ID: KNNClassifierMetrics] {
         assert(foldsCount > 0)
         let numberOfSamples = self.countSamplesInDictionary(trainingSet)
@@ -141,6 +144,8 @@ public extension Classifier {
                         contingencyForI.incrementIncorrectlyClassifiedAsId(for: predictedLabel)
                         contingencyForI.incrementIncorrectlyClassifiedAsNonId(for: realLabel)
                     }
+                    
+                    action?(matchingExampleMetadata.getSample(), realLabel, predictedLabel, i)
                 }
             }
             
@@ -273,42 +278,15 @@ public extension Classifier {
         /// This metric represents the reliability of the classifier in correctly identifying all tests of class `ID`, but can be artificially raised by predicting `not ID` conservartively.
         /// - Note: The returned value is normalized in `[0,1]`
         public final func getRecall(`for` id: ID) -> Double {
-            var correctlyClassifiedAsIDCount: Int = 0
+            let truePositives = self.correctlyClassifiedAsId[id] ?? 0
+            let falseNegatives = self.misclassifiedAsNonId[id] ?? 0
             
-            
-            if let correctId = self.correctlyClassifiedAsId[id] {
-                correctlyClassifiedAsIDCount += correctId
+            let denominator = truePositives + falseNegatives
+            if denominator <= 0 {
+                return .nan
             }
             
-            var misclassifiedAsNonidCount: Int = 0
-            self.misclassifiedAsNonId.keys.forEach { misclassifiedID in
-                if misclassifiedID != id {
-                    if let misclassifiedAsIdCount = self.misclassifiedAsNonId[misclassifiedID] {
-                        misclassifiedAsNonidCount += misclassifiedAsIdCount
-                    }
-                }
-            }
-            
-            if correctlyClassifiedAsIDCount > 0 {
-                if let correctId = self.correctlyClassifiedAsId[id] {
-                    if misclassifiedAsNonidCount >= 0 {
-                        return Double(correctId) / Double(correctId + misclassifiedAsNonidCount)
-                    } else {
-                        return .nan
-                    }
-                } else {
-                    // Unfeasible path, correctlyClassifiedAsIDCount iff realID[id] != nil
-                    return .nan
-                }
-            } else {
-                if misclassifiedAsNonidCount > 0 {
-                    return .zero
-                } else {
-                    // correctlyClassifiedAsIDCount == 0 && misclassifiedAsNonidCount == 0
-                    // Classifier never predicted `id`.
-                    return .nan
-                }
-            }
+            return Double(truePositives) / Double(denominator)
         }
     }
     
@@ -331,11 +309,11 @@ public extension Classifier {
         }
     }
     
-    private struct SampleWithLabel<L: Equatable> {
-        private let sample: any Sample
+    private struct SampleWithLabel<T: Sample, L: Equatable> {
+        private let sample: T
         private let label: L
         
-        public init(sample: any Sample, label: L) {
+        public init(sample: T, label: L) {
             self.sample = sample
             self.label = label
         }
@@ -343,7 +321,7 @@ public extension Classifier {
         public static func == (lhs: SampleWithLabel, rhs: SampleWithLabel) -> Bool {
             return type(of: lhs.sample) == type(of: rhs.sample) && lhs.label == rhs.label
         }
-        public func getSample() -> any Sample {
+        public func getSample() -> T {
             return self.sample
         }
         
