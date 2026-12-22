@@ -402,27 +402,21 @@ final class SomeTest: XCTestCase {
     
     @MainActor func test_prop_redistdribute_preserves_first_point() throws {
         for stroke in A1 {
-            if let firstPointInStroke = stroke.first {
-                let redistributeStroke = stroke.redistribute(150)
-                
-                if let firstRedistributedPoint = redistributeStroke.first {
-                    XCTAssertEqual(firstPointInStroke.x, firstRedistributedPoint.x)
-                    XCTAssertEqual(firstPointInStroke.y, firstRedistributedPoint.y)
-                }
-            }
+            let firstPointInStroke = try XCTUnwrap(stroke.first)
+            let firstRedistributedPoint = try XCTUnwrap(stroke.redistribute(150).first)
+            
+            XCTAssertEqual(firstPointInStroke.x, firstRedistributedPoint.x)
+            XCTAssertEqual(firstPointInStroke.y, firstRedistributedPoint.y)
         }
     }
     
     @MainActor func test_prop_redistdribute_preserves_last_point() throws {
         for stroke in A1 {
-            if let lastPointInStroke = stroke.last {
-                let redistributeStroke = stroke.redistribute(5)
-                
-                if let lastRedistributedPoint = redistributeStroke.last {
-                    XCTAssertEqual(lastPointInStroke.x, lastRedistributedPoint.x)
-                    XCTAssertEqual(lastPointInStroke.y, lastRedistributedPoint.y)
-                }
-            }
+            let lastPointInStroke = try XCTUnwrap(stroke.last)
+            let lastRedistributedPoint = try XCTUnwrap(stroke.redistribute(5).last)
+            
+            XCTAssertEqual(lastPointInStroke.x, lastRedistributedPoint.x)
+            XCTAssertEqual(lastPointInStroke.y, lastRedistributedPoint.y)
         }
     }
     
@@ -497,10 +491,10 @@ final class SomeTest: XCTestCase {
         }
         
         for boundingBox in refitted {
-            assert(boundingBox.origin.x >= 0 && boundingBox.origin.x <= 1)
-            assert(boundingBox.origin.y >= 0 && boundingBox.origin.y <= 1)
-            assert(boundingBox.width >= 0 && boundingBox.width <= 1)
-            assert(boundingBox.height >= 0 && boundingBox.height <= 1)
+            XCTAssert(boundingBox.origin.x >= 0 && boundingBox.origin.x <= 1)
+            XCTAssert(boundingBox.origin.y >= 0 && boundingBox.origin.y <= 1)
+            XCTAssert(boundingBox.width >= 0 && boundingBox.width <= 1)
+            XCTAssert(boundingBox.height >= 0 && boundingBox.height <= 1)
         }
     }
     
@@ -511,8 +505,8 @@ final class SomeTest: XCTestCase {
         
         for stroke in refitted {
             for point in stroke {
-                assert(point.x >= 0 && point.x <= 1)
-                assert(point.y >= 0 && point.y <= 1)
+                XCTAssert(point.x >= 0 && point.x <= 1)
+                XCTAssert(point.y >= 0 && point.y <= 1)
             }
         }
     }
@@ -530,63 +524,63 @@ final class SomeTest: XCTestCase {
     
     @MainActor func test_stroke_redistribute() throws {
         for stroke in A1 {
-            let redistributed = stroke.redistribute(step: stroke.strokeLength() / 9.0)
-            let redistributedAlt = stroke.redistribute(9)
+            // Nine points have eight gaps between them. Rounding can repeat the last point.
+            let redistributed = stroke.redistribute(step: stroke.strokeLength() / 8.0).unduplicate()
+            let redistributedAlt = stroke.redistribute(9).unduplicate()
             
             XCTAssertEqual(redistributed.count, 9)
             XCTAssertEqual(redistributedAlt.count, 9)
         }
     }
     
-    @MainActor func testNormalizedDistances() throws {
-        for stroke in redistributeTestStroke {
-            let normalized = stroke.normalizedDistances()
-            XCTAssertEqual(normalized.first, 0)
-            XCTAssertEqual(normalized.last, 1)
-            XCTAssertEqual(normalized.count, stroke.count)
-        }
-    }
-    
     @MainActor func test_stroke_sanification() throws {
         let stroke: [[(x: Double, y: Double)]] = [
             [
-            (x: 0.3217054145280705, y: 0.5299363057324841),
-            (x: 0.3108526895212573, y: 0.5681528662420382),
-            (x: 0.3100775075513263, y: 0.5893842757887141),
-            (x: 0.3100775075513263, y: 0.6093418194230195),
-            (x: 0.31550385231195494, y: 0.6458598726114649),
-            (x: 0.3511627906976744, y: 0.6738853503184713),
-            (x: 0.3992247825445131, y: 0.6921443671937201),
-            (x: 0.4620154802189317, y: 0.7002123012664211),
-            (x: 0.5317829220793968, y: 0.7002123012664211),
-            (x: 0.5968992011491643, y: 0.6870488257924462),
-            (x: 0.6480619918468387, y: 0.664968152866242),
-            (x: 0.6844961122024891, y: 0.6284500996777965),
-            (x: 0.7031007633652798, y: 0.5791931929861663),
-            (x: 0.7046511627906976, y: 0.5244161229224721),
-            (x: 0.6914728563885356, y: 0.47430997228926153),
-            (x: 0.6542635540629542, y: 0.43864118248034434),
-            (x: 0.6077519261559775, y: 0.4203821656050955),
-            (x: 0.5658914610396983, y: 0.4152866242038216),
-            (x: 0.528682158714117, y: 0.4152866242038216),
-            (x: 0.4922480383584666, y: 0.42123140954667593),
-            (x: 0.4519379726676054, y: 0.4399150678306628),
-            (x: 0.413953488372093, y: 0.46539277483703223),
-            (x: 0.386046511627907, y: 0.49554140127388535),
-            (x: 0.3744186046511628, y: 0.5286624203821656),
-            (x: 0.3744186046511628, y: 0.5630573248407643),
-            (x: 0.3968992011491642, y: 0.5957537025403065),
-            (x: 0.4325581395348837, y: 0.6288747216485867),
-            (x: 0.4806201313817224, y: 0.6611464968152866),
-            (x: 0.54263564708621, y: 0.6874734477632364),
-            (x: 0.6147286703420239, y: 0.7087048767478602),
-            (x: 0.6844961122024891, y: 0.7205944668715167),
-            (x: 0.7480619918468386, y: 0.7244161229224721),
-            (x: 0.8031007633652798, y: 0.7227176156013634),
-            (x: 0.8240309959234193, y: 0.7138004181491341),
+            (x: 0.4484848369251598, y: 0.6319272062618738),
+            (x: 0.4477272727272727, y: 0.6327543424317618),
+            (x: 0.44393938237970526, y: 0.6368899854182014),
+            (x: 0.4393939278342507, y: 0.6426799007444168),
+            (x: 0.43257574601606885, y: 0.6530190176762659),
+            (x: 0.4219696738503196, y: 0.6683209137644425),
+            (x: 0.41439392783425066, y: 0.6819685564443432),
+            (x: 0.4030302914706143, y: 0.7009925558312655),
+            (x: 0.39166665510697796, y: 0.7187758414976059),
+            (x: 0.37803029147061434, y: 0.739454094292804),
+            (x: 0.35984847328879616, y: 0.7630272952853598),
+            (x: 0.33636363636363636, y: 0.7878411910669976),
+            (x: 0.3090909090909091, y: 0.8130686454678292),
+            (x: 0.28484847328879614, y: 0.8362282878411911),
+            (x: 0.28409090909090906, y: 0.8378825412494669),
+            (x: 0.28409090909090906, y: 0.8374689826302729),
+            (x: 0.2871212005615234, y: 0.8337468982630273),
+            (x: 0.2893939278342507, y: 0.8320926259232514),
+            (x: 0.29242421930486506, y: 0.8308519311341696),
+            (x: 0.2984848369251598, y: 0.8304383725149755),
+            (x: 0.3121212005615234, y: 0.8308519311341696),
+            (x: 0.3409090909090909, y: 0.8325062034739454),
+            (x: 0.3795454545454545, y: 0.8354011516713031),
+            (x: 0.41893938237970524, y: 0.8382960998686608),
+            (x: 0.4727272727272727, y: 0.8424317617866005),
+            (x: 0.525, y: 0.8457402686031521),
+            (x: 0.5598484732887962, y: 0.8444995738140703),
+            (x: 0.5954545454545455, y: 0.8391232360385488),
+            (x: 0.6265151283957742, y: 0.8291976777258937),
+            (x: 0.6537878556685014, y: 0.8147228988761049),
+            (x: 0.700757564197887, y: 0.7845326653189458),
+            (x: 0.7121212005615234, y: 0.7725392760473209),
+            (x: 0.7181818181818181, y: 0.7555831265508685),
+            (x: 0.7143939278342507, y: 0.7369727047146402),
+            (x: 0.6469696738503196, y: 0.6865177769814769),
+            (x: 0.5393939278342507, y: 0.6484697971391323),
+            (x: 0.4780302914706143, y: 0.6348221544592315),
+            (x: 0.42803029147061433, y: 0.6277915632754343),
+            (x: 0.3462121096524325, y: 0.6273779857247402),
+            (x: 0.27575756419788705, y: 0.6389578163771712),
+            (x: 0.2318181818181818, y: 0.6538461538461539),
+            (x: 0.21893938237970526, y: 0.6633581346081149),
+            (x: 0.21515149203213776, y: 0.6695616085535243),
             ]
         ]
-        
         let sanitised = stroke.toPointsArray().sanitize()
         
         for stroke in sanitised {
@@ -597,8 +591,8 @@ final class SomeTest: XCTestCase {
             XCTAssertLessThanOrEqual(stroke.count, 10)
             
             for point in stroke {
-                assert(point.x >= 0 && point.x <= 1)
-                assert(point.y >= 0 && point.y <= 1)
+                XCTAssert(point.x >= 0 && point.x <= 1)
+                XCTAssert(point.y >= 0 && point.y <= 1)
             }
         }
     }
@@ -608,24 +602,24 @@ final class SomeTest: XCTestCase {
         
         let test = StrokeSample(strokes: A4.sanitize())
         
-        alphabetClassifier.train(identifier: .A, sample: StrokeSample(strokes: A1))
-        alphabetClassifier.train(identifier: .A, sample: StrokeSample(strokes: A2))
-        alphabetClassifier.train(identifier: .A, sample: StrokeSample(strokes: A3))
+        // The best match is trained last and the worst first, so that only a sorted result passes.
+        alphabetClassifier.train(identifier: .S, sample: StrokeSample(strokes: S1))
+        alphabetClassifier.train(identifier: .S, sample: StrokeSample(strokes: S2))
+        alphabetClassifier.train(identifier: .S, sample: StrokeSample(strokes: S3))
         
         alphabetClassifier.train(identifier: .N, sample: StrokeSample(strokes: N1))
         alphabetClassifier.train(identifier: .N, sample: StrokeSample(strokes: N2))
         alphabetClassifier.train(identifier: .N, sample: StrokeSample(strokes: N3))
         
-        
-        alphabetClassifier.train(identifier: .S, sample: StrokeSample(strokes: S1))
-        alphabetClassifier.train(identifier: .S, sample: StrokeSample(strokes: S2))
-        alphabetClassifier.train(identifier: .S, sample: StrokeSample(strokes: S3))
+        alphabetClassifier.train(identifier: .A, sample: StrokeSample(strokes: A1))
+        alphabetClassifier.train(identifier: .A, sample: StrokeSample(strokes: A2))
+        alphabetClassifier.train(identifier: .A, sample: StrokeSample(strokes: A3))
         
         let result = alphabetClassifier.classify(sampleType: StrokeSample.self, unknown: test)
         
-        assert(Array(result).sorted(by: { lhs, rhs in
-            return lhs.score < rhs.score
-        }).first!.identifier == .A)
+        // classify must return the best match first, so its order is part of what is tested.
+        XCTAssertEqual(result.first?.identifier, .A)
+        XCTAssertEqual(result.map(\.score), result.map(\.score).sorted())
     }
     
     

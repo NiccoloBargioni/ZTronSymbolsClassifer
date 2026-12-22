@@ -5,30 +5,35 @@ public typealias Strokes = [Stroke]
 
 
 extension Stroke {
-    /// Computes the smallest rectangle that contains all the points in this stroke.
+    /// The smallest and the largest coordinates of the points in this stroke.
     ///
     /// - Complexity: Time: O(self.count)
-    func boundingBox() -> CGRect {
+    private func extremes() -> (min: CGPoint, max: CGPoint) {
         guard let first = self.first else { fatalError("Empty stroke has no bounding box") }
         
-        let mainDiagonal = self.reduce((first, first)) { (current, point) in
+        return self.reduce((first, first)) { (current, point) in
             let (minPoint, maxPoint) = current
             return (
                 CGPoint(x: Swift.min(minPoint.x, point.x), y: Swift.min(minPoint.y, point.y)),
                 CGPoint(x: Swift.max(maxPoint.x, point.x), y: Swift.max(maxPoint.y, point.y))
             )
         }
+    }
+    
+    /// Computes the smallest rectangle that contains all the points in this stroke.
+    ///
+    /// - Complexity: Time: O(self.count)
+    func boundingBox() -> CGRect {
+        let (minPoint, maxPoint) = self.extremes()
         
-        assert(mainDiagonal.1.x >= mainDiagonal.0.x)
-        assert(mainDiagonal.1.y >= mainDiagonal.0.y)
+        // `origin + size` can round to less than the largest coordinate. Widen the box by as little as it takes to contain every point.
+        var width = maxPoint.x - minPoint.x
+        while minPoint.x + width < maxPoint.x { width = width.nextUp }
         
-        return CGRect(
-            origin: mainDiagonal.0,
-            size: .init(
-                width: mainDiagonal.1.x - mainDiagonal.0.x,
-                height: mainDiagonal.1.y - mainDiagonal.0.y
-            )
-        )
+        var height = maxPoint.y - minPoint.y
+        while minPoint.y + height < maxPoint.y { height = height.nextUp }
+        
+        return CGRect(origin: minPoint, size: .init(width: width, height: height))
     }
     
     /// Refit, i.e. scale and translate `self`, so that it fits inside `rect`. To be used for normalisation purposes.
@@ -37,24 +42,28 @@ extension Stroke {
     ///
     /// - Complexity: Time: O(self.count), Space: O(1)
     func refit(_ rect: CGRect) -> Stroke {
-        guard rect.origin.x <= rect.bottomRight().x && rect.origin.y <= rect.bottomRight().y else { fatalError("Invalid rect dimensions") }
+        // Strokes.hs:91 refuses a rect whose second corner lies before the first. `CGRect` would quietly turn a negative size around.
+        guard rect.size.width >= 0 && rect.size.height >= 0 && rect.origin.x.isFinite && rect.origin.y.isFinite else {
+            fatalError("Invalid rect dimensions: \(rect)")
+        }
         guard !self.isEmpty else { return [] }
         
-        let bbMin = self.boundingBox().origin
-        let bbMax = self.boundingBox().bottomRight()
-        
+        // The exact extremes, not the bounding box: its far corner can be off by a rounding error.
+        let (bbMin, bbMax) = self.extremes()
         
         let bbWidth = bbMax.x - bbMin.x
         let bbHeight = bbMax.y - bbMin.y
-        let targetWidth = rect.bottomRight().x - rect.origin.x
-        let targetHeight = rect.bottomRight().y - rect.origin.y
+        let targetWidth = rect.size.width
+        let targetHeight = rect.size.height
         
-        let scaleX = bbWidth == 0 ? 1.0 : targetWidth / bbWidth
-        let scaleY = bbHeight == 0 ? 1.0 : targetHeight / bbHeight
-        let transX = bbWidth == 0 ? rect.origin.x + 0.5 * targetWidth : rect.origin.x
-        let transY = bbHeight == 0 ? rect.origin.y + 0.5 * targetHeight : rect.origin.y
-        
-        return self.map { (CGPoint(x: scaleX * ($0.x - bbMin.x), y: scaleY * ($0.y - bbMin.y))) + CGPoint(x: transX, y: transY) }
+        // Without an extent along an axis, the stroke goes to the middle of the rect along that axis (Strokes.hs:101-112).
+        // Dividing first maps the extremes exactly onto the edges of the rect: (x - min) / width is never more than 1.
+        return self.map { point in
+            CGPoint(
+                x: rect.origin.x + (bbWidth == 0 ? 0.5 * targetWidth : (point.x - bbMin.x) / bbWidth * targetWidth),
+                y: rect.origin.y + (bbHeight == 0 ? 0.5 * targetHeight : (point.y - bbMin.y) / bbHeight * targetHeight)
+            )
+        }
     }
     
     /// Computes the total stroke length, defined as the sum of the length of vectors joining two consecutive points in the stroke. A stroke that contains less than two points is defined to be of length zero.
@@ -63,24 +72,32 @@ extension Stroke {
         return zip(self, self.dropFirst()).reduce(0) { $0 + $1.0.euclideanDistance(to: $1.1) }
     }
         
-    /// Redistribute the points along the stroke using linear interpolation to ensure that it's made of `num` points, approximately evenly spaced, in a way that it preserves the stroke's first and last point.
+    /// Redistribute the points along the stroke using linear interpolation to ensure that it's made of `num` points, evenly spaced, in a way that it preserves the stroke's first and last point (Strokes.hs:168-176).
     ///
-    /// - Complexity: O(self.count)
+    /// Rounding can add a copy of the last point: call `unduplicate()` afterwards.
+    ///
+    /// - Complexity: O(self.count + num)
     func redistribute(_ num: Int) -> Stroke {
-        guard num > 0, self.count > 0 else { return [] }
-        
-        if num == 1 {
-            if let first = self.first {
-                return [first]
-            }
-        }
-        
-        let dist = self.strokeLength() / Double(num)
-        return self.redistribute(step: dist)
+        guard let first = self.first else { return [] }
+        // A single point stays as it is (Strokes.hs:171).
+        guard self.count > 1 else { return self }
+        guard num > 1 else { return num == 1 ? [first] : [] }
+
+        // Points that all lie on one spot are a single point as well. The original stops here instead.
+        let length = self.strokeLength()
+        guard length > 0 else { return [first] }
+
+        // `num` points have `num - 1` gaps between them.
+        return self.redistribute(step: length / Double(num - 1))
     }
     
     /// fit the first rect maximally and centered into the second rect keeping the aspect ratio
     func aspectFit(source: CGRect, target: CGRect) -> CGRect {
+        // A source without any extent goes to the middle of the target (Strokes.hs:117).
+        guard source.width != 0 || source.height != 0 else {
+            return CGRect(origin: CGPoint(x: target.midX, y: target.midY), size: .zero)
+        }
+
         let sourceRatio = source.width / source.height;
         let targetRatio = target.width / target.height;
         
@@ -116,8 +133,9 @@ extension Stroke {
         
         var result: [CGPoint] = [self[0]]
         
+        // Each point is compared with the last one kept, so that small steps add up (Strokes.hs:141).
         for i in 1..<self.count {
-            if self[i] /~ self[i - 1] {
+            if self[i] /~ result[result.count - 1] {
                 result.append(self[i])
             }
         }
@@ -162,37 +180,70 @@ extension Stroke {
         guard self.count > 2 else { return self }
         
         var result: Stroke = [self[0]]
-        
-        var i = 1
-        while i < self.count - 1 {
-            let a = self[i - 1]
-            let b = self[i]
-            let c = self[i + 1]
-            
-            if angle(a, b, c) < alpha {
-                i += 1
-            } else {
-                result.append(b)
-                i += 1
+
+        // Each turn is measured from the last point kept, so that small turns add up (Strokes.hs:180).
+        for i in 1..<(self.count - 1) {
+            if !(angle(result[result.count - 1], self[i], self[i + 1]) < alpha) {
+                result.append(self[i])
             }
         }
-        
-        result.append(self.last!)
+
+        result.append(self[self.count - 1])
         return result
     }
 }
 
 
+internal extension Stroke {
+    /// Divides the coordinates by 8 if one is larger than 2^1021. A larger stroke can be wider than 2^1022, and then `aspectFit` scales it by
+    /// a subnormal number, which has too few digits to keep it inside the unit square; wider than 2^1024, its width or the sums in `smooth()` overflow.
+    ///
+    /// Dividing by a power of two keeps the shape exactly, and `aspectRefit` takes the scale out again. The result differs from that of the larger stroke
+    /// only by rounding, and where `unduplicate` takes points that are now closer than its limit for one point.
+    func scaledDownIfHuge() -> Stroke {
+        let largest = self.reduce(0.0) { Swift.max($0, abs($1.x), abs($1.y)) }
+        guard largest > 0x1p1021 else { return self }
+        return self.map { CGPoint(x: $0.x / 8, y: $0.y / 8) }
+    }
+}
+
+
 public extension Strokes {
+    /// Prepares a drawing for the classifier, as the original's web server does (Webserver.hs:34-41).
+    ///
+    /// **Every drawing must go through `sanitize()` exactly once** before it becomes a `StrokeSample`: the drawings you train with
+    /// and the drawings you classify. The classifier compares sanitized drawings. It accepts raw ones, but their answers are wrong.
+    /// A second `sanitize()` smooths the drawing again and changes it.
+    ///
+    /// - Only the first ten strokes that have points are kept. Points with a coordinate that is NaN or infinite are dropped.
+    /// - Each stroke on its own is smoothed, scaled into the unit square with its aspect ratio kept, given ten evenly spaced points,
+    ///   and reduced to the points where it turns by 15° or more.
+    ///
+    /// - Returns: At most ten strokes of at most ten points each, inside the unit square. No strokes at all means there was nothing to draw.
     func sanitize() -> Strokes {
         var sanitized: Strokes = .init()
         let alpha = 2 * Double.pi * 15 / 360.0;
-        
-        for i in 0..<self.count {
+
+        // Points without a real position carry no information, and neither do strokes without points.
+        // Only the first ten strokes count, so the loop stops before it looks at another one. A lazy `prefix(10)` would filter the eleventh to find the end.
+        var usableStrokes: Strokes = []
+        for stroke in self {
+            guard usableStrokes.count < 10 else { break }
+            let realPoints = stroke.filter { $0.x.isFinite && $0.y.isFinite }
+            if !realPoints.isEmpty {
+                usableStrokes.append(realPoints)
+            }
+        }
+
+        // The steps of Webserver.hs:34-41: smooth the raw points, fit them into the unit square, and only then spread ten points along the stroke.
+        // Smoothing can move neighbouring points onto one spot, which `redistribute` and `aspectRefit` cannot handle, so the second `unduplicate` is not in the original.
+        for usableStroke in usableStrokes {
             let processedStroke =
-                self[i]
+                usableStroke
+                    .scaledDownIfHuge()
                     .unduplicate()
-                    .redistribute(10)
+                    .smooth()
+                    .unduplicate()
                     .aspectRefit(
                         in: .init(
                             origin: .zero,
@@ -202,13 +253,13 @@ public extension Strokes {
                             )
                         )
                     )
-                    .smooth()
+                    .redistribute(10)
                     .unduplicate()
                     .dominant(alpha)
-            
+
             sanitized.append(processedStroke)
         }
-        
-        return Strokes(sanitized.prefix(10))
+
+        return sanitized
     }
 }

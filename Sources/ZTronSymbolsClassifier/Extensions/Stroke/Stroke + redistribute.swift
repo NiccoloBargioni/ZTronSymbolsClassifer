@@ -1,64 +1,53 @@
 import Foundation
 
 internal extension Stroke {
-    func normalizedDistances() -> [Double] {
-        let totalLength = self.strokeLength()
-        var normalizedDistances: [Double] = .init(arrayLiteral: 0.0)
-        
-        for i in 1..<self.count {
-            var sumOfDistances: Double = .zero
-            for j in 0..<i {
-                sumOfDistances += self[j].euclideanDistance(to: self[j+1])
-            }
-            
-            normalizedDistances.append(sumOfDistances / totalLength)
-        }
-        
-        return normalizedDistances
-    }
-    
-    private func findBounds(for normalizedDistance: Double, index: Int) -> Int {
-        assert(normalizedDistance >= 0 && normalizedDistance <= 1)
-        assert(index >= 0)
-        
-        guard index < self.count - 1 else { return self.count - 1 }
-        let distances = self.normalizedDistances()
-        
-        if normalizedDistance >= distances[index] && normalizedDistance <= distances[index + 1] {
-            return index
-        } else {
-            return findBounds(for: normalizedDistance, index: index + 1)
-        }
-    }
-    
-    private func findBoundsNormalized(for normalizedDistance: Double, index: Int) -> (Int, Double) {
-        let distances = self.normalizedDistances()
-        return (index, (distances[index]..<distances[index+1]).normalizeInRange(normalizedDistance))
-    }
-    
-    func findBounds(for normalizedDistance: Double) -> (Int, Double) {
-        return findBoundsNormalized(for: normalizedDistance, index: findBounds(for: normalizedDistance, index: 0))
-    }
-    
-    private func useLinear(index: Int, _ t: Double) -> CGPoint {
-        assert(index >= 0 && index < self.count)
-        assert(t >= 0 && t <= 1)
-        return CGPoint.lerp(self[index], self[index+1], t)
-    }
-    
-    /// Redistributes the points in a way that consecutive points are approximately `step` distant along the stroke.
+    /// Walks along the stroke once and puts a point every `step` along it, as Strokes.hs:151-163 does. Keeps the first and the last point.
     ///
-    /// - Parameter step: The target distance along the stroke between two consecutive points in the output.
+    /// Like the original, it repeats a point where only a rounding remainder of the step was left, and the last two points can be closer than `step`:
+    /// call `unduplicate()` afterwards.
+    ///
+    /// - Parameter step: The distance along the stroke between two consecutive points of the result. Must be positive.
+    /// - Complexity: O(n + length / step), where n is the number of points, as long as a step can move a point along both axes. Where the coordinates
+    ///   are so large that it cannot move one of them, Strokes.hs never ends. This walk does, but each point it puts moves along the other axis only,
+    ///   and there can be many more of them. Sanitized strokes lie in the unit square, where this cannot happen.
     func redistribute(step: Double) -> Stroke {
-        let newCount = Int(round(self.strokeLength() / step))
-        
-        var result: Stroke = .init()
-        
-        for p in 0..<newCount {
-            let boundsForP = self.findBounds(for: Double(p) / Double(newCount - 1))
-            result.append(self.useLinear(index: boundsForP.0, boundsForP.1))
+        // fatalError rather than precondition, whose message a release build leaves out.
+        guard step > 0 && step.isFinite else { fatalError("Cannot redistribute with the step \(step)") }
+        guard self.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { fatalError("Cannot redistribute a stroke with a point that has no real position") }
+        guard self.count > 1 else { return self }
+
+        var result: Stroke = [self[0]]
+        var current = self[0]
+        var next = 1
+        var left = step
+
+        while next < self.count {
+            let direction = self[next] - current
+            let distance = direction.norm()
+            guard distance.isFinite else { fatalError("Cannot redistribute a stroke whose points are too far apart to measure the distance between them") }
+
+            if distance < left {
+                left -= distance
+                current = self[next]
+                next += 1
+            } else {
+                let inserted = current + (left / distance) * direction
+
+                if inserted == current && left == step {
+                    // Not even a whole step moves the point at this precision. Strokes.hs would loop forever: go on with the next point instead.
+                    current = self[next]
+                    next += 1
+                    continue
+                }
+
+                // Where only a rounding remainder of the step is left, `inserted` equals `current`. Strokes.hs:157 puts it anyway, and starts a whole step from there.
+                result.append(inserted)
+                current = inserted
+                left = step
+            }
         }
-        
+
+        result.append(current)
         return result
     }
 }
